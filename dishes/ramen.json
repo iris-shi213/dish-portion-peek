@@ -1,0 +1,13 @@
+{
+  "id": "ramen",
+  "name": "Tonkotsu Ramen",
+  "price": 18,
+  "category": "Noodles",
+  "description": "Noodles in pork broth with chashu, two soft egg halves, nori and spring onion.",
+  "vessel": "bowl",
+  "diameter": 22,
+  "height": 1,
+  "depth": 8,
+  "cover": 90,
+  "photo": "ramen.jpg"
+}
