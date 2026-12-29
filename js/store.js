@@ -27,7 +27,8 @@ export async function publishedDishes(){
   const ids = await get('index.json');
   const all = await Promise.allSettled(ids.map(async id => {
     const d = await get(encodeURIComponent(id) + '.json');
-    return { ...d, id, photo: d.photo.startsWith('data:') ? d.photo : new URL(d.photo, base).href };
+    const abs = u => !u || u.startsWith('data:') ? u : new URL(u, base).href;
+    return { ...d, id, photo: abs(d.photo), relief: abs(d.relief) };
   }));
   all.filter(r => r.status === 'rejected').forEach(r => console.error('Dish skipped', r.reason));
   return all.filter(r => r.status === 'fulfilled').map(r => r.value);

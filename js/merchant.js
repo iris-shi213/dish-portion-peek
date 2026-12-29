@@ -2,6 +2,7 @@
 import { icon, esc, cut } from './ui.js';
 import { saveDish, dropDish, localDishes, publishedDishes } from './store.js';
 import * as cloud from './cloud.js';
+import { readRelief } from './relief.js';
 import { volumeMl, dims } from './measure.js';
 import { showModel, viewer } from './viewer.js';
 
@@ -36,7 +37,7 @@ async function list(){
   app.innerHTML = `${restaurant ? `<div class="top"><div class="grow" style="font-size:18px;font-weight:500">${esc(restaurant.name)}</div><button type="button" class="chip" id="out">Sign out</button></div>` : ''}<h1 class="pad" style="padding-top:${restaurant ? '20px' : 'max(28px,env(safe-area-inset-top,0px))'}">Your dishes, <em>measured<br>and ready to scan</em></h1>
   <div class="chips">${tabs.map(t => `<button type="button" class="chip" data-tab="${t}" aria-pressed="${t === tab}">${t}</button>`).join('')}</div>
   <div class="list">${shown.map(d => `<button type="button" class="item" data-id="${esc(d.id)}"><span class="pic">${d.photo ? cut(d) : icon('image')}</span><span class="body">${esc(d.name || 'Unnamed dish')}<small>${sizeText(d)}</small><span class="tag ${d.state === 'Live' || d.state === 'Off' || d.state === 'Ready' && !cloud.cloudOn ? '' : 'todo'}">${tag(d)}</span></span>${icon('chev')}</button>`).join('') || '<p class="muted">Nothing here yet.</p>'}</div>
-  <div class="bottom row"><button type="button" class="btn primary" id="new">${icon('plus')}Add a dish</button></div>`;
+  <div class="bottom row">${restaurant && liveIds.size ? `<a class="btn" id="menu" href="index.html?r=${restaurant.id}" style="flex:none;padding:0 18px">View menu</a>` : ''}<button type="button" class="btn primary" id="new" style="padding:0 12px">${icon('plus')}Add a dish</button></div>`;
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; list(); });
   if (restaurant) $('#out').onclick = async () => { await cloud.signOut(); location.reload(); };
   $('#new').onclick = () => { dish = newDish(); img = null; go(shoot); };
@@ -58,7 +59,7 @@ function shoot(){
   for (const f of ['#fPick', '#fCam']) $(f).onchange = async e => {
     const file = e.target.files[0]; if (!file) return; const url = URL.createObjectURL(file);
     try {
-      const raw = await load(url), k = Math.min(1, 1600 / Math.max(raw.naturalWidth, raw.naturalHeight));
+      const raw = await load(url), k = Math.min(1, 2400 / Math.max(raw.naturalWidth, raw.naturalHeight));
       img = document.createElement('canvas'); img.width = Math.round(raw.naturalWidth * k); img.height = Math.round(raw.naturalHeight * k); img.getContext('2d').drawImage(raw, 0, 0, img.width, img.height);
       const s = Math.min(img.width, img.height); dish.ring = { x: img.width / 2, y: img.height / 2, r: s * .45 }; go(trace);
     } catch { alert('That file could not be opened as a photo. Try a JPG or PNG.'); } finally { URL.revokeObjectURL(url); }
@@ -92,10 +93,10 @@ function trace(){
   cv.onpointerup = cv.onpointercancel = () => { drag = null; };
   $('#back').onclick = () => go(shoot);
   $('#next').onclick = async () => {
-    const c = document.createElement('canvas'), { x, y, r } = dish.ring; c.width = c.height = 1024; const q = c.getContext('2d');
-    q.fillStyle = '#eeeeea'; q.fillRect(0, 0, 1024, 1024); q.drawImage(img, x - r, y - r, r * 2, r * 2, 0, 0, 1024, 1024);
-    dish.photo = c.toDataURL('image/jpeg', .86); dish.confirmed = false;
-    if (await save()) go(measure);
+    const c = document.createElement('canvas'), { x, y, r } = dish.ring; const px = Math.round(Math.min(1536, Math.max(1024, r * 2))); c.width = c.height = px; const q = c.getContext('2d');
+    q.fillStyle = '#eeeeea'; q.fillRect(0, 0, px, px); q.drawImage(img, x - r, y - r, r * 2, r * 2, 0, 0, px, px);
+    dish.photo = c.toDataURL('image/jpeg', .86); dish.confirmed = false; dish.relief = null;
+    if (await save()) { shapeOf(dish).catch(() => {}); go(measure); }   // start now, so it's ready by the preview
   };
   draw();
 }
@@ -137,17 +138,26 @@ function measure(){
 }
 
 /* ---------- 4 check on the table ---------- */
+// The food's shape, read from the photo once. Resolves to null if this device can't do it; the dish then shows as a smooth mound.
+let reading = { photo: null, job: null };
+function shapeOf(d){
+  if (reading.photo !== d.photo) reading = { photo: d.photo, job: (async () => {
+    if (d.relief && await load(d.relief).then(() => true, () => false)) return d.relief;
+    return readRelief(d.photo);
+  })().catch(e => { console.error(e); reading = { photo: null, job: null }; return null; }) };
+  return reading.job;
+}
 function preview(){
   app.className = 'app tint';
   app.innerHTML = `${top('New dish')}${steps(3)}<h1 class="pad" style="font-size:28px">Check it <em>on a real table</em></h1>
-  <div class="stage" style="min-height:260px;margin-top:10px"><div class="fixed"><span class="pill">${esc(sizeText(dish))}</span></div>${viewer()}<button type="button" class="btn place" id="ar" hidden>${icon('cube')}Place on the table</button></div>
+  <div class="stage" style="min-height:260px;margin-top:10px"><div class="fixed"><span class="pill">${esc(sizeText(dish))}</span></div>${viewer()}<p class="note" id="wait" role="status" style="position:absolute;inset:auto 20px 50%;text-align:center">Reading the shape of the food. The first time takes longer, because it downloads a 40 MB helper.</p><button type="button" class="btn place" id="ar" hidden>${icon('cube')}Place on the table</button></div>
   <form class="sheet" id="form"><p class="note" id="tip">Place it on the table with the real dish next to it. If the two match, name it and create the code.</p>
   <div class="row"><label class="field">Name<input name="name" required maxlength="60" value="${esc(dish.name)}"></label><label class="field" style="flex:0 0 96px">Price, $<input name="price" type="number" inputmode="decimal" min="0" step="0.01" required value="${esc(dish.price)}"></label></div>
   <label class="field">Menu section<input name="category" maxlength="30" placeholder="Pasta" value="${esc(dish.category)}"></label>
   <label class="field">Description<textarea name="description" rows="2" maxlength="200">${esc(dish.description)}</textarea></label>
-  <div class="row"><button type="button" class="btn" id="fix">Fix size</button><button class="btn primary" id="ok">Looks good, get QR</button></div></form>`;
+  <div class="row"><button type="button" class="btn" id="fix">Fix size</button><button class="btn primary" id="ok" disabled>Looks good, get QR</button></div></form>`;
   const mv = $('model-viewer');
-  mv.addEventListener('load', () => { $('#ar').hidden = !mv.canActivateAR; if (!mv.canActivateAR) $('#tip').textContent = 'To check it on a real table, open this tool on your phone, in Safari on iPhone or Chrome on Android. Here you can only turn the model.'; });
+  mv.addEventListener('load', () => { if (!mv.isConnected) return; $('#ar').hidden = !mv.canActivateAR; if (!mv.canActivateAR) $('#tip').textContent = 'To check it on a real table, open this tool on your phone, in Safari on iPhone or Chrome on Android. Here you can only turn the model.'; });
   $('#ar').onclick = () => mv.activateAR();
   const keep = () => { const f = new FormData($('#form')); for (const k of ['name', 'category', 'description']) dish[k] = f.get(k).trim(); dish.price = f.get('price') === '' ? '' : +f.get('price'); };
   $('#back').onclick = $('#fix').onclick = () => { keep(); go(measure); };
@@ -158,7 +168,14 @@ function preview(){
     try { const id = dish.id; dish = await cloud.publish(dish); published = [...published.filter(d => d.id !== id), dish]; mine = mine.filter(d => d.id !== id); await dropDish(id).catch(console.error); go(qr); }
     catch (err) { console.error(err); if (!ok.isConnected) return; ok.disabled = false; ok.textContent = 'Try again'; $('#tip').className = 'warn'; $('#tip').setAttribute('role', 'alert'); $('#tip').textContent = 'This dish wasn’t published. It’s saved on this device, so nothing is lost. Check your connection and try again.'; }
   };
-  showModel(mv, dish).catch(e => { console.error(e); $('#tip').textContent = 'The 3D view could not load. Check your connection and try again.'; });
+  const d = dish;
+  shapeOf(d).then(async relief => {
+    if (relief !== d.relief) { d.relief = relief; if (dish === d) await save(); }
+    if (!mv.isConnected) return;
+    $('#ok').disabled = false;
+    await showModel(mv, d); if (!mv.isConnected) return; $('#wait').remove();
+    if (!relief) $('#tip').textContent = 'The food’s exact shape could not be read on this device, so it shows as a smooth mound. Its size is still right. Go back and preview again to retry.';
+  }).catch(e => { $('#wait')?.remove(); console.error(e); $('#tip').textContent = 'The 3D view could not load. Check your connection and try again.'; });
 }
 
 /* ---------- 5 QR ---------- */

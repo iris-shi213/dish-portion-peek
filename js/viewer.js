@@ -1,4 +1,4 @@
-export const viewer = () => `<model-viewer camera-controls touch-action="pan-y" shadow-intensity="1" exposure="1.05" camera-orbit="0deg 52deg auto" interaction-prompt="none" ar ar-modes="webxr quick-look" ar-scale="fixed" ar-placement="floor" alt="3D model of the dish at real size"><span slot="ar-button"></span><span slot="progress-bar"></span></model-viewer>`;
+export const viewer = () => `<model-viewer camera-controls touch-action="pan-y" shadow-intensity="1" tone-mapping="neutral" exposure="1.1" camera-orbit="0deg 52deg auto" interaction-prompt="none" ar ar-modes="webxr quick-look" ar-scale="fixed" ar-placement="floor" alt="3D model of the dish at real size"><span slot="ar-button"></span><span slot="progress-bar"></span></model-viewer>`;
 
 // Fills a <model-viewer>; ignores a slow build that a newer one has overtaken. The 3D library loads on first use.
 export async function showModel(mv, dish){

@@ -13,6 +13,12 @@ python3 -m http.server 8000
 
 Camera AR needs HTTPS and a phone: Safari on iPhone or Chrome on Android.
 
+## How the 3D dish is made
+
+`js/relief.js` runs a depth model (`models/depth.onnx`) on the merchant's photo, in their browser, to find how high each part of the food is. The merchant's measurements set the real size. The result is saved as a small picture next to the photo, so guests never download the model. If a device can't run it, the food shows as a smooth mound of the right size.
+
+One photo from above cannot show the sides, so tall layered food such as a burger looks right from above but plain from the side.
+
 ## Turning on the backend
 
 Until `js/config.js` is filled in, the site runs on the sample dishes in `dishes/`, and the merchant tool saves to one device only.

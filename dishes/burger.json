@@ -9,5 +9,6 @@
   "height": 11,
   "depth": 7,
   "cover": 62,
-  "photo": "burger.jpg"
+  "photo": "burger.jpg",
+  "relief": "burger-relief.jpg"
 }
