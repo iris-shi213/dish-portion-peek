@@ -191,7 +191,7 @@ function sideBox(){
   $('#back').onclick = () => go(sideShoot);
   $('#next').onclick = async () => { const b = $('#next'), warn = $('.warn'), d = dish; b.disabled = true; b.textContent = 'Reading the outline…'; warn.hidden = true;
     try { const { side, ...rest } = await readSide(sideImg, box); if (b.isConnected && dish === d) go(() => sideRing(side, { x: 0, z: 0, r: dish.cover / 100, auto: true, ...rest })); }
-    catch (e) { console.error(e); if (!b.isConnected) return; b.disabled = false; b.textContent = 'Try again'; warn.hidden = false; warn.textContent = 'The outline couldn’t be read. Check that the box touches the food on every side, or take the photo again in front of a plain background.'; } };
+    catch (e) { console.error(e); if (!b.isConnected) return; b.disabled = false; b.textContent = 'Try again'; warn.hidden = false; warn.textContent = 'This photo can’t be used as a side view. It has to be taken level with the plate, not from an angle, and show one round item such as a burger. For other food, go back and skip it: the photo from above is enough.'; } };
   draw();
 }
 async function sideRing(side, t){

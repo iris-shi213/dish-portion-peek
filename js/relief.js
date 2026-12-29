@@ -66,12 +66,15 @@ export async function readSide(photo, box){
   };
   const fill = (v, d) => { const seen = v.map((e, i) => e === null ? -1 : i).filter(i => i >= 0); if (seen.length < ROWS / 3) return null; return v.map((e, i) => e ?? v[seen.reduce((a, b) => Math.abs(b - i) < Math.abs(a - i) ? b : a)]); };
   const at = [...Array(ROWS)].map((_, i) => Math.max(0, Math.min(N - 1, Math.round((box.y + box.h * (i + .5) / ROWS - y0) * k))));
-  const L = fill(at.map(y => edge(y, 1))), Rr = fill(at.map(y => edge(y, -1)));
-  if (!L || !Rr) throw new Error('The outline could not be told from the background');
+  const left = at.map(y => edge(y, 1)), right = at.map(y => edge(y, -1)), found = v => v.filter(e => e !== null).length / ROWS;
+  const L = fill(left), Rr = fill(right);
+  // A photo taken from an angle, or an item that isn't round, gives a patchy or jagged outline. Better no side than a wrong one.
+  if (!L || !Rr || Math.min(found(left), found(right)) < .78) throw new Error('The outline could not be told from the background');
   for (let i = Math.round(ROWS * .8); i < ROWS; i++) { L[i] = Math.max(L[i], L[i - 1] - .012); Rr[i] = Math.min(Rr[i], Rr[i - 1] + .012); }   // a sudden flare at the bottom is the plate
   const lerp = (v, t) => { const f = Math.max(0, Math.min(ROWS - 1, t * ROWS - .5)), i = Math.min(ROWS - 2, f | 0); return v[i] + (v[i + 1] - v[i]) * (f - i); };
   const o = document.createElement('canvas'); o.width = 1024; o.height = Math.round(Math.max(128, Math.min(1024, 1024 * box.h / box.w))); const q = o.getContext('2d');
   for (let i = 0; i < o.height; i++) { const t = (i + .5) / o.height, a = lerp(L, t), b = lerp(Rr, t), pad = (b - a) * .02; q.drawImage(photo, box.x + (a + pad) * box.w, box.y + t * box.h - .5, Math.max(1, (b - a - 2 * pad) * box.w), 1, 0, i, o.width, 1); }
-  const w = L.map((a, i) => Math.max(.05, Rr[i] - a)), most = Math.max(...w);
+  const w = L.map((a, i) => Math.max(.05, Rr[i] - a)), most = Math.max(...w), jag = w.reduce((t, v, i) => i ? t + Math.abs(v - w[i - 1]) / most : 0, 0);
+  if (jag > 2.1 || Math.min(...w.slice(6, 58)) / most < .3) throw new Error('The outline is not that of one round item');
   return { side: o.toDataURL('image/jpeg', .88), widths: w.map(v => +(v / most).toFixed(3)), ratio: +(box.h / box.w).toFixed(4) };
 }
