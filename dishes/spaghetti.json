@@ -1,0 +1,13 @@
+{
+  "id": "spaghetti",
+  "name": "Tomato Basil Spaghetti",
+  "price": 16,
+  "category": "Pasta",
+  "description": "Spaghetti with tomato sauce, cherry tomatoes, basil and parmesan.",
+  "vessel": "plate",
+  "diameter": 27,
+  "height": 4.5,
+  "depth": 7,
+  "cover": 63.5,
+  "photo": "spaghetti.jpg"
+}

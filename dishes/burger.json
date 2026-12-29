@@ -1,0 +1,13 @@
+{
+  "id": "burger",
+  "name": "Double Cheeseburger",
+  "price": 15,
+  "category": "Burgers",
+  "description": "Beef patty, two slices of cheddar, lettuce, tomato and red onion in a sesame bun.",
+  "vessel": "plate",
+  "diameter": 21,
+  "height": 11,
+  "depth": 7,
+  "cover": 62,
+  "photo": "burger.jpg"
+}
