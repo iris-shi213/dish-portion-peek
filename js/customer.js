@@ -1,22 +1,25 @@
 // Customer site. The menu's QR code opens index.html?d=<dish id>; nothing to install.
 import { icon, esc, money, cut } from './ui.js';
-import { menuDishes } from './store.js';
+import { loadMenu } from './store.js';
 import { volumeMl, dims } from './measure.js';
 import { showModel, viewer } from './viewer.js';
 
 const app = document.getElementById('app');
-let dishes = [], cat = 'All', obj = 'phone', inch = false;
+let dishes = [], restaurant = null, cat = 'All', obj = 'phone', inch = false;
 const byId = id => dishes.find(d => d.id === id);
 
-/* cart: kept for this browser tab, so the next guest on a shared phone starts empty */
-let cart = {}; try { cart = JSON.parse(sessionStorage.getItem('cart')) || {}; } catch {}
+/* cart: one per restaurant, kept for this browser tab, so the next guest on a shared phone starts empty */
+let cart = {};
+const cartKey = () => 'cart:' + (restaurant?.id ?? 'sample');
+function loadCart(){ try { cart = JSON.parse(sessionStorage.getItem(cartKey())) || {}; } catch {} for (const id in cart) if (!byId(id)) delete cart[id]; }
 const count = () => Object.values(cart).reduce((a, b) => a + b, 0);
-function setQty(id, n){ if (n > 0) cart[id] = n; else delete cart[id]; try { sessionStorage.setItem('cart', JSON.stringify(cart)); } catch {} syncCart(); }
+function setQty(id, n){ if (n > 0) cart[id] = n; else delete cart[id]; try { sessionStorage.setItem(cartKey(), JSON.stringify(cart)); } catch {} syncCart(); }
 function syncCart(){
   document.querySelectorAll('[data-count]').forEach(e => { e.textContent = count(); e.hidden = !count(); });
   document.querySelectorAll('[data-buy]').forEach(e => { const n = cart[e.dataset.buy]; e.textContent = n ? `Added, ${n} in cart` : `Add to cart, ${money(byId(e.dataset.buy).price)}`; });
 }
-const cartBtn = () => `<a class="round" href="?v=cart" aria-label="Open cart">${icon('cart')}<span class="count" data-count hidden></span></a>`;
+const home = () => restaurant ? '?r=' + restaurant.id : './';
+const cartBtn = () => `<a class="round" href="${restaurant ? home() + '&' : '?'}v=cart" aria-label="Open cart">${icon('cart')}<span class="count" data-count hidden></span></a>`;
 const buy = d => `<button type="button" class="btn primary" data-add="${esc(d.id)}" data-buy="${esc(d.id)}"></button>`;
 const link = (id, v) => `?d=${encodeURIComponent(id)}${v ? '&v=' + v : ''}`;
 const len = cm => inch ? (cm / 2.54).toFixed(1) + ' in' : cm + ' cm';
@@ -26,9 +29,9 @@ function menu(){
   const cats = ['All', ...new Set(dishes.map(d => d.category).filter(Boolean))]; if (!cats.includes(cat)) cat = 'All';
   const big = Math.max(...dishes.map(d => dims(d).D), 1);           // one scale for every card
   app.className = 'app';
-  app.innerHTML = `<div class="top"><div class="grow"></div>${cartBtn()}</div>
-  <h1 class="pad" style="padding-top:4px">Every dish, <em>shown to<br>scale with the others</em></h1>
-  <div class="chips">${cats.map(c => `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${c === cat}">${esc(c)}</button>`).join('')}</div>
+  app.innerHTML = `<div class="top"><div class="grow" style="font-size:18px;font-weight:500">${esc(restaurant?.name)}</div>${cartBtn()}</div>
+  <h1 class="pad" style="padding-top:12px">Every dish, <em>shown to<br>scale with the others</em></h1>
+  ${cats.length < 3 ? '' : `<div class="chips">${cats.map(c => `<button type="button" class="chip" data-cat="${esc(c)}" aria-pressed="${c === cat}">${esc(c)}</button>`).join('')}</div>`}
   <div class="menu">${dishes.filter(d => cat === 'All' || d.category === cat).map(d => `<div class="card">
     <a href="${link(d.id)}"><span class="pic">${cut(d, Math.round(138 * dims(d).D / big))}</span><span class="name">${esc(d.name)}</span><span class="size">${dims(d).D} cm ${vessel(d)}</span></a>
     <div class="buy"><span>${money(d.price)}</span><button type="button" class="add" data-add="${esc(d.id)}" aria-label="Add ${esc(d.name)} to cart">${icon('plus')}</button></div>
@@ -38,7 +41,7 @@ function menu(){
 function dish(d){
   const m = dims(d), ml = volumeMl(d);
   app.className = 'app tint';
-  app.innerHTML = `<div class="top"><a class="round" href="./" aria-label="Back to the menu">${icon('back')}</a><div class="grow"></div>${cartBtn()}</div>
+  app.innerHTML = `<div class="top"><a class="round" href="${home()}" aria-label="Back to the menu">${icon('back')}</a><div class="grow"></div>${cartBtn()}</div>
   <div class="stage">${viewer()}</div>
   <section class="sheet"><div><div class="titlerow"><h1>${esc(d.name)}</h1><span class="price">${money(d.price)}</span></div>
   <p class="muted" style="margin-top:8px">${esc(d.description)}${ml ? ` About ${ml} ml of food.` : ''}</p></div>
@@ -52,12 +55,12 @@ function size(d){
   const others = dishes.slice(0, 4); if (!others.includes(d)) others[3 % others.length] = d;
   const m = dims(d);
   app.className = 'app tint';
-  app.innerHTML = `<div class="top"><a class="round" href="./" aria-label="Back to the menu">${icon('x')}</a><div class="grow"></div>${cartBtn()}</div>
+  app.innerHTML = `<div class="top"><a class="round" href="${home()}" aria-label="Back to the menu">${icon('x')}</a><div class="grow"></div>${cartBtn()}</div>
   <div class="stage"><div class="fixed"><span class="pill">${m.D} cm ${vessel(d)}</span></div>${viewer()}<button type="button" class="btn place" data-ar hidden>${icon('cube')}Place on your table</button></div>
   <section class="sheet"><div><div class="titlerow"><h1>${esc(d.name)}</h1><span class="price">${money(d.price)}</span></div>
   <p class="note" id="arNote" style="margin-top:6px" hidden>To see it on your table, open this page on a phone, in Safari on iPhone or Chrome on Android.</p></div>
   ${others.length > 1 ? `<div class="thumbs">${others.map(o => `<a class="thumb" href="${link(o.id, 'size')}" data-replace aria-label="See ${esc(o.name)} at real size" aria-pressed="${o === d}">${cut(o)}</a>`).join('')}</div>` : ''}
-  <div class="row"><a class="btn" href="./">Menu</a>${buy(d)}</div></section>`;
+  <div class="row"><a class="btn" href="${home()}">Menu</a>${buy(d)}</div></section>`;
   model(d);
 }
 function model(d){
@@ -93,19 +96,19 @@ function compare(d){
 function cartView(){
   const rows = dishes.filter(d => cart[d.id]), total = rows.reduce((a, d) => a + d.price * cart[d.id], 0);
   app.className = 'app';
-  app.innerHTML = `<div class="top"><a class="round" href="./" aria-label="Back to the menu">${icon('back')}</a><div class="grow mid">Cart</div><span style="width:52px"></span></div>
+  app.innerHTML = `<div class="top"><a class="round" href="${home()}" aria-label="Back to the menu">${icon('back')}</a><div class="grow mid">Cart</div><span style="width:52px"></span></div>
   <h1 class="pad">Your order</h1>
   <div class="list">${rows.map(d => `<div class="item"><span class="pic">${cut(d)}</span><span class="body">${esc(d.name)}<b style="font-weight:600">${money(d.price)}</b></span>
   <span class="qty"><button type="button" data-step="-1" data-id="${esc(d.id)}" aria-label="Remove one ${esc(d.name)}">${icon('minus')}</button><span>${cart[d.id]}</span><button type="button" data-step="1" data-id="${esc(d.id)}" aria-label="Add one ${esc(d.name)}">${icon('plus')}</button></span></div>`).join('') || '<p class="muted">Nothing here yet. Pick a dish from the menu.</p>'}</div>
   <div class="bottom">${rows.length ? `<div class="titlerow" style="margin-bottom:14px"><span class="muted" style="flex:1">Total</span><h2 style="flex:none">${money(total)}</h2></div><p class="note" style="margin-bottom:16px">Show this screen to your server to order.</p>` : ''}
-  <div class="row"><a class="btn primary" href="./">${rows.length ? 'Add more dishes' : 'See the menu'}</a></div></div>`;
+  <div class="row"><a class="btn primary" href="${home()}">${rows.length ? 'Add more dishes' : 'See the menu'}</a></div></div>`;
 }
 
 function render(){
   const q = new URLSearchParams(location.search), id = q.get('d'), v = q.get('v'), d = id && byId(id);
   if (v === 'cart') cartView();
   else if (d) (v === 'size' ? size : v === 'compare' ? compare : dish)(d);
-  else if (id) { app.className = 'app'; app.innerHTML = `<div class="pad"><h1>This dish isn’t on the menu</h1><p class="muted" style="margin:12px 0 24px">The code may be old, or the dish isn’t published yet.</p><div class="row"><a class="btn primary" href="./">See the menu</a></div></div>`; }
+  else if (id) { app.className = 'app'; app.innerHTML = `<div class="pad"><h1>This dish isn’t on the menu</h1><p class="muted" style="margin:12px 0 24px">The code may be old, or the dish isn’t published yet.</p><div class="row"><a class="btn primary" href="${home()}">See the menu</a></div></div>`; }
   else menu();
   document.title = d ? `${d.name}, at real size` : 'Menu, at real size';
   syncCart();
@@ -123,5 +126,9 @@ app.addEventListener('click', e => {
 });
 addEventListener('popstate', render);
 addEventListener('resize', () => { if (app.querySelector('.compare')) render(); });
-try { dishes = await menuDishes(); render(); }
+try {
+  const q = new URLSearchParams(location.search), found = await loadMenu({ restaurant: q.get('r'), dish: q.get('d') });
+  if (found) { ({ dishes, restaurant } = found); loadCart(); render(); }
+  else { app.innerHTML = '<div class="pad"><h1>This dish isn’t on the menu</h1><p class="muted" style="margin-top:12px">It may have been taken off, or the code is old. Please ask your server.</p></div>'; }
+}
 catch (err) { console.error(err); app.innerHTML = '<div class="pad"><h1>The menu didn’t load</h1><p class="muted" style="margin-top:12px">Check your connection and reload the page.</p></div>'; }

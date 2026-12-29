@@ -1,17 +1,19 @@
 // Merchant tool: photo -> trace -> measure -> check on a real table -> QR code.
 import { icon, esc, cut } from './ui.js';
-import { saveDish, localDishes, publishedDishes } from './store.js';
+import { saveDish, dropDish, localDishes, publishedDishes } from './store.js';
+import * as cloud from './cloud.js';
 import { volumeMl, dims } from './measure.js';
 import { showModel, viewer } from './viewer.js';
 
 const app = document.getElementById('app');
 const SIZES = { plate: [['Side',18],['Salad',23],['Dinner',27],['Charger',30]], bowl: [['Rice',12],['Cereal',16],['Soup',18],['Ramen',22]] };
-let mine = [], published = [], tab = 'All', dish = null, img = null;
+let mine = [], published = [], tab = 'All', dish = null, img = null, user = null, restaurant = null;
 const go = (screen, ...a) => { screen(...a); scrollTo(0, 0); };
 const $ = s => app.querySelector(s);
 const save = async () => { try { await saveDish(dish); return true; } catch (e) { console.error(e); alert('This dish could not be saved on this device. Check that storage isn’t full or blocked by private browsing.'); return false; } };
 const load = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
-const newDish = () => ({ id: 'd' + (crypto.randomUUID?.().slice(0, 8) || Date.now().toString(36)), name: '', price: '', category: '', description: '', vessel: 'plate', diameter: 27, height: 4, depth: 7, cover: 65, confirmed: false });
+const uuid = () => { const b = crypto.getRandomValues(new Uint8Array(16)); b[6] = b[6] & 15 | 64; b[8] = b[8] & 63 | 128; return [...b].map((x, i) => ([4, 6, 8, 10].includes(i) ? '-' : '') + x.toString(16).padStart(2, '0')).join(''); };
+const newDish = () => ({ id: uuid(), owner: user?.id ?? null, name: '', price: '', category: '', description: '', vessel: 'plate', diameter: 27, height: 4, depth: 7, cover: 65, confirmed: false });
 const top = (title, back) => `<div class="top"><button type="button" class="round" id="back" aria-label="Back">${icon('back')}</button><div class="grow mid">${title}</div><span style="width:52px"></span></div>`;
 const steps = n => `<div class="steps" role="img" aria-label="Step ${n} of 3">${[1,2,3].map(i => `<i class="${i <= n ? 'on' : ''}"></i>`).join('')}</div>`;
 const sizeText = d => { const m = dims(d); return m.bowl ? `${m.D} cm bowl, ${m.depth} cm deep` : `${m.D} cm plate, food ${m.H} cm high`; };
@@ -19,19 +21,28 @@ const sizeText = d => { const m = dims(d); return m.bowl ? `${m.D} cm bowl, ${m.
 /* ---------- list ---------- */
 async function list(){
   app.className = 'app'; app.innerHTML = '';
-  mine = await localDishes();
+  const from = user?.id ?? null;
+  mine = (await localDishes()).filter(d => (d.owner ?? null) === from);
+  if (cloud.cloudOn) {
+    try { published = await cloud.myDishes(); }
+    catch (e) { console.error(e); app.innerHTML = `<h1 class="pad">Your dishes didn’t load</h1><p class="pad muted" style="padding-top:12px">Check your connection and try again.</p><div class="bottom row"><button type="button" class="btn primary" id="again">Try again</button></div>`; $('#again').onclick = list; return; }
+  }
   const own = new Set(mine.map(d => d.id));
-  const all = [...mine.map(d => ({ ...d, state: d.confirmed ? 'Ready' : 'Draft' })), ...published.filter(d => !own.has(d.id)).map(d => ({ ...d, state: 'Live' }))];
+  const liveIds = new Set(published.filter(d => d.live !== false).map(d => d.id));
+  const all = [...mine.map(d => ({ ...d, state: d.confirmed ? 'Ready' : 'Draft' })), ...published.filter(d => !own.has(d.id)).map(d => ({ ...d, state: d.live === false ? 'Off' : 'Live' }))];
+  const tabs = cloud.cloudOn ? ['All', 'Live', 'Draft', 'Off'] : ['All', 'Live', 'Ready', 'Draft'];
+  const tag = d => d.state === 'Live' ? 'Live' : d.state === 'Off' ? 'Off the menu' : d.state === 'Ready' && !cloud.cloudOn ? 'Ready, not live yet' : liveIds.has(d.id) ? 'Changes not published' : d.confirmed ? 'Publish to go live' : 'Finish measuring';
   const shown = all.filter(d => tab === 'All' || d.state === tab);
-  app.innerHTML = `<h1 class="pad" style="padding-top:max(28px,env(safe-area-inset-top,0px))">Your dishes, <em>measured<br>and ready to scan</em></h1>
-  <div class="chips">${['All','Live','Ready','Draft'].map(t => `<button type="button" class="chip" data-tab="${t}" aria-pressed="${t === tab}">${t}</button>`).join('')}</div>
-  <div class="list">${shown.map(d => `<button type="button" class="item" data-id="${esc(d.id)}"><span class="pic">${d.photo ? cut(d) : icon('image')}</span><span class="body">${esc(d.name || 'Unnamed dish')}<small>${sizeText(d)}</small><span class="tag ${d.state === 'Draft' ? 'todo' : ''}">${{ Live: 'Live', Ready: 'Ready, not live yet', Draft: 'Finish measuring' }[d.state]}</span></span>${icon('chev')}</button>`).join('') || '<p class="muted">Nothing here yet.</p>'}</div>
+  app.innerHTML = `${restaurant ? `<div class="top"><div class="grow" style="font-size:18px;font-weight:500">${esc(restaurant.name)}</div><button type="button" class="chip" id="out">Sign out</button></div>` : ''}<h1 class="pad" style="padding-top:${restaurant ? '20px' : 'max(28px,env(safe-area-inset-top,0px))'}">Your dishes, <em>measured<br>and ready to scan</em></h1>
+  <div class="chips">${tabs.map(t => `<button type="button" class="chip" data-tab="${t}" aria-pressed="${t === tab}">${t}</button>`).join('')}</div>
+  <div class="list">${shown.map(d => `<button type="button" class="item" data-id="${esc(d.id)}"><span class="pic">${d.photo ? cut(d) : icon('image')}</span><span class="body">${esc(d.name || 'Unnamed dish')}<small>${sizeText(d)}</small><span class="tag ${d.state === 'Live' || d.state === 'Off' || d.state === 'Ready' && !cloud.cloudOn ? '' : 'todo'}">${tag(d)}</span></span>${icon('chev')}</button>`).join('') || '<p class="muted">Nothing here yet.</p>'}</div>
   <div class="bottom row"><button type="button" class="btn primary" id="new">${icon('plus')}Add a dish</button></div>`;
   app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { tab = b.dataset.tab; list(); });
+  if (restaurant) $('#out').onclick = async () => { await cloud.signOut(); location.reload(); };
   $('#new').onclick = () => { dish = newDish(); img = null; go(shoot); };
   app.querySelectorAll('[data-id]').forEach(b => b.onclick = () => {
     const d = all.find(x => x.id === b.dataset.id); const { state, ...rest } = d; dish = rest; img = null;
-    go(state === 'Draft' ? measure : qr);
+    go(state === 'Draft' ? measure : state === 'Ready' && cloud.cloudOn ? preview : qr);
   });
 }
 
@@ -134,13 +145,19 @@ function preview(){
   <div class="row"><label class="field">Name<input name="name" required maxlength="60" value="${esc(dish.name)}"></label><label class="field" style="flex:0 0 96px">Price, $<input name="price" type="number" inputmode="decimal" min="0" step="0.01" required value="${esc(dish.price)}"></label></div>
   <label class="field">Menu section<input name="category" maxlength="30" placeholder="Pasta" value="${esc(dish.category)}"></label>
   <label class="field">Description<textarea name="description" rows="2" maxlength="200">${esc(dish.description)}</textarea></label>
-  <div class="row"><button type="button" class="btn" id="fix">Fix size</button><button class="btn primary">Looks good, get QR</button></div></form>`;
+  <div class="row"><button type="button" class="btn" id="fix">Fix size</button><button class="btn primary" id="ok">Looks good, get QR</button></div></form>`;
   const mv = $('model-viewer');
   mv.addEventListener('load', () => { $('#ar').hidden = !mv.canActivateAR; if (!mv.canActivateAR) $('#tip').textContent = 'To check it on a real table, open this tool on your phone, in Safari on iPhone or Chrome on Android. Here you can only turn the model.'; });
   $('#ar').onclick = () => mv.activateAR();
   const keep = () => { const f = new FormData($('#form')); for (const k of ['name', 'category', 'description']) dish[k] = f.get(k).trim(); dish.price = f.get('price') === '' ? '' : +f.get('price'); };
   $('#back').onclick = $('#fix').onclick = () => { keep(); go(measure); };
-  $('#form').onsubmit = async e => { e.preventDefault(); keep(); if (!dish.name) return $('[name=name]').focus(); dish.confirmed = true; if (await save()) go(qr); };
+  $('#form').onsubmit = async e => { e.preventDefault(); keep(); if (!dish.name) return $('[name=name]').focus(); dish.confirmed = true;
+    if (!await save()) return;
+    if (!cloud.cloudOn) return go(qr);
+    const ok = $('#ok'); ok.disabled = true; ok.textContent = 'Publishing…';
+    try { const id = dish.id; dish = await cloud.publish(dish); published = [...published.filter(d => d.id !== id), dish]; mine = mine.filter(d => d.id !== id); await dropDish(id).catch(console.error); go(qr); }
+    catch (err) { console.error(err); if (!ok.isConnected) return; ok.disabled = false; ok.textContent = 'Try again'; $('#tip').className = 'warn'; $('#tip').setAttribute('role', 'alert'); $('#tip').textContent = 'This dish wasn’t published. It’s saved on this device, so nothing is lost. Check your connection and try again.'; }
+  };
   showModel(mv, dish).catch(e => { console.error(e); $('#tip').textContent = 'The 3D view could not load. Check your connection and try again.'; });
 }
 
@@ -153,20 +170,42 @@ function qrSvg(text, cm){
 }
 function download(name, body, type){ const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([body], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
 function qr(){
-  const live = !mine.some(d => d.id === dish.id) && published.some(d => d.id === dish.id), url = customerUrl(dish.id); let cm = 3;
+  const c = cloud.cloudOn, off = c && dish.live === false, live = c ? !off : !mine.some(d => d.id === dish.id) && published.some(d => d.id === dish.id), url = customerUrl(dish.id); let cm = 3;
   if (!window.qrcode) { app.innerHTML = `${top('QR code')}<p class="pad muted">The QR code could not load. Check your connection and reload the page. Your dish is saved.</p>`; $('#back').onclick = () => go(list); return; }
   app.className = 'app tint';
-  app.innerHTML = `${top('QR code')}<h1 class="pad">${live ? 'It’s live. <em>Print this<br>next to the dish</em>' : 'Measured. <em>One step<br>before it goes live</em>'}</h1>
+  app.innerHTML = `${top('QR code')}<h1 class="pad">${live ? 'It’s live. <em>Print this<br>next to the dish</em>' : off ? 'Off the menu. <em>Guests<br>can’t open this code</em>' : 'Measured. <em>One step<br>before it goes live</em>'}</h1>
   <div style="padding:26px 20px;flex:1;display:flex"><div class="qrcard">${qrSvg(url)}<b>${esc(dish.name)}</b><span class="note">Scan to see its real size</span></div></div>
-  <section class="sheet">${live ? '' : `<p class="warn">This dish is saved on this device only, so the code won’t work on a guest’s phone yet. Download the dish file and add it to the site’s dishes folder first.</p>`}
+  <section class="sheet">${live || off ? '' : `<p class="warn">This dish is saved on this device only, so the code won’t work on a guest’s phone yet. Download the dish file and add it to the site’s dishes folder first.</p>`}
   <div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><span style="font-weight:500">Print size</span><div class="row" style="gap:8px">${[2, 3, 5].map(c => `<button type="button" class="chip" data-cm="${c}" aria-pressed="${c === cm}">${c} cm</button>`).join('')}</div></div>
-  <div class="row">${live ? '' : `<button type="button" class="btn" id="file">Dish file</button>`}<button type="button" class="btn primary" id="dl">${icon('down')}Download QR</button></div>
-  <a class="btn small" href="${esc(url)}" style="flex:none">See what guests see</a></section>`;
+  <div class="row">${c ? `<button type="button" class="btn" id="edit">Edit</button>` : live ? '' : `<button type="button" class="btn" id="file">Dish file</button>`}<button type="button" class="btn primary" id="dl">${icon('down')}Download QR</button></div>
+  <div class="row">${off ? '' : `<a class="btn small" href="${esc(url)}">Guest view</a>`}${c ? `<button type="button" class="btn small" id="toggle">${off ? 'Put back on the menu' : 'Take off menu'}</button>` : ''}</div></section>`;
   $('#back').onclick = () => go(list);
   app.querySelectorAll('[data-cm]').forEach(b => b.onclick = () => { cm = +b.dataset.cm; app.querySelectorAll('[data-cm]').forEach(x => x.setAttribute('aria-pressed', x === b)); });
   $('#dl').onclick = () => download(`${dish.id}-qr-${cm}cm.svg`, qrSvg(url, cm), 'image/svg+xml');
-  if (!live) $('#file').onclick = () => { const { ring, confirmed, ...pub } = dish; download(`${dish.id}.json`, JSON.stringify(pub), 'application/json'); };
+  if (c) {
+    $('#edit').onclick = () => { dish = { ...dish, owner: user.id }; img = null; go(measure); };
+    $('#toggle').onclick = async e => { const b = e.currentTarget; b.disabled = true;
+      try { dish = await cloud.setLive(dish.id, off); published = published.map(d => d.id === dish.id ? dish : d); if (b.isConnected) go(qr); }
+      catch (err) { console.error(err); b.disabled = false; alert('The menu wasn’t changed. Check your connection and try again.'); } };
+  }
+  if (!c && !live) $('#file').onclick = () => { const { ring, confirmed, ...pub } = dish; download(`${dish.id}.json`, JSON.stringify(pub), 'application/json'); };
 }
 
-try { published = await publishedDishes(); } catch (e) { console.error(e); }
-list();
+/* ---------- sign in ---------- */
+function formScreen(title, fields, label, submit){
+  app.className = 'app';
+  app.innerHTML = `<form style="display:flex;flex-direction:column;flex:1"><h1 class="pad" style="padding-top:max(72px,env(safe-area-inset-top,0px))">${title}</h1><div class="fields">${fields}<p class="warn" role="alert" hidden></p></div><div class="bottom row"><button class="btn primary">${label}</button></div></form>`;
+  const form = $('form'), btn = $('form .primary'), msg = $('.warn');
+  form.onsubmit = async e => { e.preventDefault(); btn.disabled = true; msg.hidden = true;
+    try { await submit(new FormData(form)); }
+    catch (err) { console.error(err); btn.disabled = false; msg.hidden = false; msg.textContent = err.code === 'invalid_credentials' ? 'That email and password don’t match an account.' : 'That didn’t work. Check your connection and try again.'; } };
+}
+async function start(){
+  if (!cloud.cloudOn) { try { published = await publishedDishes(); } catch (e) { console.error(e); } return list(); }
+  user = await cloud.currentUser();
+  if (!user) return formScreen('Sign in <em>to your<br>restaurant</em>', `<label class="field">Email<input name="email" type="email" autocomplete="username" required></label><label class="field">Password<input name="password" type="password" autocomplete="current-password" required></label>`, 'Sign in', async f => { await cloud.signIn(f.get('email').trim(), f.get('password')); await start(); });
+  restaurant = await cloud.myRestaurant();
+  if (!restaurant) return formScreen('Name your <em>restaurant</em>', `<label class="field">Shown at the top of your menu<input name="name" maxlength="60" pattern=".*\\S.*" required></label>`, 'Continue', async f => { restaurant = await cloud.nameRestaurant(f.get('name').trim()); await list(); });
+  await list();
+}
+start().catch(e => { console.error(e); app.innerHTML = '<h1 class="pad">This page didn’t load</h1><p class="pad muted" style="padding-top:12px">Check your connection and reload.</p>'; });

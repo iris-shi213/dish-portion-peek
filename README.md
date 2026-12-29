@@ -13,12 +13,25 @@ python3 -m http.server 8000
 
 Camera AR needs HTTPS and a phone: Safari on iPhone or Chrome on Android.
 
-## Putting a new dish live
+## Turning on the backend
 
-There is no backend yet. The merchant tool saves dishes in that browser only. To make one visible to guests:
+Until `js/config.js` is filled in, the site runs on the sample dishes in `dishes/`, and the merchant tool saves to one device only.
 
-1. In the merchant tool, open the dish and download its dish file.
-2. Put `<id>.json` in `dishes/`.
-3. Add the id to `dishes/index.json` and deploy.
+1. Create a project at supabase.com.
+2. **SQL Editor**: paste `supabase/setup.sql` and run it.
+3. **Authentication > Sign In / Providers**: turn off new sign-ups. Otherwise anyone can create an account and publish.
+4. **Authentication > Users > Add user**: create one account per restaurant, with auto-confirm on. Send the merchant their password.
+5. **Project Settings > API Keys**: copy the project URL and the publishable key into `js/config.js`, then deploy. The publishable key is safe to commit. The secret key is not: never put it here.
+
+A merchant signs in at `merchant.html`, names the restaurant, and publishes. The dish is live at once.
+
+- `index.html?d=<dish id>`: one dish, the link in its QR code
+- `index.html?r=<restaurant id>`: a restaurant's menu
+
+QR codes contain the site's address. Print them only from the final address, because moving the site breaks every printed code.
+
+There is no password reset by email yet; reset passwords in the Supabase dashboard.
+
+## The cart
 
 The cart does not send orders or take payment. Guests show it to their server.
