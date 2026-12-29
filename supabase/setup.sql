@@ -24,6 +24,11 @@ create table if not exists public.dishes (
   -- the photo must sit in the owner's own folder
   check (photo_path like restaurant_id::text || '/%')
 );
+-- a side photo of a tall item: where it stands, its outline, and the photo's path
+alter table public.dishes add column if not exists tall jsonb;
+alter table public.dishes drop constraint if exists dishes_tall_check;
+alter table public.dishes add constraint dishes_tall_check check (tall is null or (length(tall::text) < 2000 and coalesce(tall->>'path', '') like restaurant_id::text || '/%'));
+notify pgrst, 'reload schema';
 create index if not exists dishes_restaurant on public.dishes (restaurant_id, created_at);
 
 alter table public.restaurants enable row level security;

@@ -80,6 +80,36 @@ function calmSides(c, R, height){
   q.putImageData(px, 0, 0); g.imageSmoothingQuality = 'high'; g.drawImage(layer, 0, 0, c.width, c.width);
 }
 
+// A tall, round item (a burger, a cake) turned around its own axis, from its side photo and the photo from above.
+// The side repeats on the back: one photo can't show what's there.
+async function tallBody(dish, R, floor, H, topPhoto){
+  const t = dish.tall, img = await loadImage(dish.side), cx = t.x * R, cz = t.z * R, Rt = t.r * R, n = t.widths.length;
+  const w = t.widths.map((v, i) => (t.widths[Math.max(0, i - 1)] + 2 * v + t.widths[Math.min(n - 1, i + 1)]) / 4);
+  const line = [{ r: 0, y: H }, ...w.map((v, i) => ({ r: v * Rt, y: H * (1 - (i + .5) / n) })), { r: w[n - 1] * Rt, y: 0 }];
+  let len = 0; line.forEach((p, i) => { if (i) len += Math.hypot(p.r - line[i - 1].r, p.y - line[i - 1].y); p.s = len; });
+  line.forEach((p, i) => { const a = line[Math.max(0, i - 1)], b = line[Math.min(line.length - 1, i + 1)], l = Math.hypot(b.r - a.r, b.y - a.y) || 1; p.nr = (a.y - b.y) / l; p.ny = (b.r - a.r) / l; }); line[0].nr = 0; line[0].ny = 1;
+  const read = (src, W, HH) => { const c = document.createElement('canvas'); c.width = W; c.height = HH; const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, W, HH); const d = g.getImageData(0, 0, W, HH).data;
+    return (u, v, out) => { const x = Math.max(0, Math.min(W - 1.001, u * W - .5)), y = Math.max(0, Math.min(HH - 1.001, v * HH - .5)), i = x | 0, j = y | 0, p = x - i, q = y - j, o = (j * W + i) * 4; for (let k = 0; k < 3; k++) out[k] = (d[o + k] * (1 - p) + d[o + 4 + k] * p) * (1 - q) + (d[o + W * 4 + k] * (1 - p) + d[o + W * 4 + 4 + k] * p) * q; }; };
+  const side = read(img, img.naturalWidth, img.naturalHeight), above = read(topPhoto, topPhoto.width, topPhoto.width);
+  const TW = 2048, TH = 768, c = document.createElement('canvas'); c.width = TW; c.height = TH; const g = c.getContext('2d'), out = g.createImageData(TW, TH), A = [0, 0, 0], B = [0, 0, 0];
+  const row = s => { let i = 1; while (i < line.length - 1 && line[i].s < s) i++; const a = line[i - 1], b = line[i], f = (s - a.s) / (b.s - a.s || 1), m = k => a[k] + (b[k] - a[k]) * f; return { r: m('r'), y: m('y'), ny: m('ny') }; };
+  const pick = (p, th) => { const x = cx + p.r * Math.sin(th), z = cz + p.r * Math.cos(th); above((x / R + 1) / 2, (z / R + 1) / 2, A);
+    const turn = th > Math.PI ? th - 2 * Math.PI : th, front = Math.abs(turn) > Math.PI / 2 ? Math.sign(turn) * Math.PI - turn : turn; side(.5 + .5 * Math.sin(front * .8), 1 - p.y / H, B); };
+  const rows = [...Array(TH)].map((_, j) => row((j + .5) / TH * len)), sa = [0, 0, 0], sb = [0, 0, 0];
+  rows.forEach((p, j) => { if (j % 4 || p.y < H * .6 || p.ny < .3 || p.ny > .85) return; for (let i = 0; i < 64; i++) { pick(p, i / 64 * 2 * Math.PI); for (let k = 0; k < 3; k++) { sa[k] += A[k]; sb[k] += B[k]; } } });
+  const gain = sa.map((v, k) => sb[k] ? Math.max(.7, Math.min(1.5, v / sb[k])) : 1);    // two photos, two exposures: bring the side to the top's
+  // From above you only see what sticks out past everything over it
+  let out0 = 0; rows.forEach(p => { p.up = ease((p.ny - .35) / .4) * ease((p.r / (out0 || 1e-9) - .985) / .015); out0 = Math.max(out0, p.r); });
+  rows.forEach((p, j) => { const up = p.up; for (let i = 0; i < TW; i++) { pick(p, (i + .5) / TW * 2 * Math.PI); const o = (j * TW + i) * 4; for (let k = 0; k < 3; k++) out.data[o + k] = A[k] * up + B[k] * gain[k] * (1 - up); out.data[o + 3] = 255; } });
+  g.putImageData(out, 0, 0);
+  const M = 128, pos = [], nor = [], uv = [], idx = [];
+  line.forEach((p, j) => { for (let i = 0; i <= M; i++) { const a = i / M * 2 * Math.PI, X = Math.sin(a), Z = Math.cos(a); pos.push(cx + p.r * X, floor + p.y, cz + p.r * Z); nor.push(p.nr * X, p.ny, p.nr * Z); uv.push(i / M, p.s / len);
+    if (j < line.length - 1 && i < M) { const v = j * (M + 1) + i, d = v + M + 1; idx.push(v, d, d + 1, v, d + 1, v + 1); } } });
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); geo.setIndex(idx);
+  const map = new THREE.CanvasTexture(c); map.flipY = false; map.colorSpace = THREE.SRGBColorSpace;
+  return { geo, map };
+}
+
 export async function buildModel(dish){
   const img = await loadImage(dish.photo), { D, H, depth, k, bowl } = dims(dish), R = D / 200, scene = new THREE.Scene();
   const px = Math.min(1536, Math.max(1024, img.naturalWidth)), c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d'); g.drawImage(img, 0, 0, px, px);
@@ -91,11 +121,17 @@ export async function buildModel(dish){
   const plain = new THREE.MeshStandardMaterial({ color: new THREE.Color().setRGB(...rimColor, THREE.SRGBColorSpace), roughness: .4, side: THREE.DoubleSide });
   const add = (geo, mat) => scene.add(new THREE.Mesh(geo, mat)), V = (x, y) => new THREE.Vector2(x, y);
   const Rf = R * k, top = H / 100, shape = H >= .5 ? await foodShape(dish.relief, Rf, R) : () => 0;
-  const rise = (x, z) => Math.hypot(x, z) < Rf ? top * shape(x, z) : 0;
+  const t = !bowl && H >= .5 && dish.tall && dish.side ? dish.tall : null, body = t && await tallBody(dish, R, .005, top, c).catch(e => { console.error(e); return null; });
+  const rise = (x, z) => Math.hypot(x, z) < Rf ? top * shape(x, z) * (body ? ease((Math.hypot(x / R - t.x, z / R - t.z) / t.r - 1) / .12) : 1) : 0;   // the tall item stands on its own
   if (dish.relief && H >= .5) calmSides(c, R, rise);
+  if (body) {                                       // the photo still shows the item on the plate under it: paint shaded plate there
+    const x = (t.x + 1) / 2 * px, y = (t.z + 1) / 2 * px, r = t.r / 2 * px * 1.2, f = g.createRadialGradient(x, y, 0, x, y, r), shade = k => rimColor.map(v => Math.round(v * 255 * k)), rgb = shade(.75), foot = t.widths.at(-1) / 1.2;
+    f.addColorStop(0, `rgb(${shade(.3)})`); f.addColorStop(foot, `rgb(${shade(.3)})`); f.addColorStop(Math.min(.88, foot + .22), `rgb(${rgb})`); f.addColorStop(.9, `rgb(${rgb})`); f.addColorStop(1, `rgba(${rgb},0)`); g.fillStyle = f; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+  }
   if (!bowl) {
     const floor = .005, rim = .015, plate = r => floor + (rim - floor) * ease((r / R - .7) / .3);
     add(sheet(R, R, (x, z) => { const r = Math.hypot(x, z); return Math.max(plate(r), r < Rf ? floor + rise(x, z) : 0); }), photo);
+    if (body) add(body.geo, new THREE.MeshStandardMaterial({ map: body.map, roughness: .6, side: THREE.DoubleSide }));
     add(new THREE.LatheGeometry([V(0, 0), V(R * .6, 0), V(R * .64, .002), V(R * .85, .007), V(R * .985, rim - .003), V(R, rim - .001), V(R, rim)], 128), plain);
   } else {
     const d = depth / 100, foot = .006, wall = .004, S = 40;
@@ -107,6 +143,6 @@ export async function buildModel(dish){
     add(sheet(rf, R, (x, z) => food + top * shape(x, z)), photo);
   }
   const glb = await new GLTFExporter().parseAsync(scene, { binary: true });
-  scene.traverse(o => o.geometry?.dispose()); tex.dispose();
+  scene.traverse(o => o.geometry?.dispose()); tex.dispose(); body?.map.dispose();
   return URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' }));
 }
