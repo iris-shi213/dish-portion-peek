@@ -5,7 +5,8 @@ export const cloudOn = !!(SUPABASE_URL && SUPABASE_KEY);
 export const isUuid = s => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(s || '');
 const root = SUPABASE_URL.replace(/\/+$/, ''), BUCKET = 'dish-photos';
 const photoUrl = p => `${root}/storage/v1/object/public/${BUCKET}/${p.split('/').map(encodeURIComponent).join('/')}`;
-const fromRow = r => ({ ...r, photo: photoUrl(r.photo_path), confirmed: true });
+const reliefPath = p => p.replace(/\.jpg$/, '-relief.jpg');   // sits next to its photo; older dishes have none
+const fromRow = r => ({ ...r, photo: photoUrl(r.photo_path), relief: photoUrl(reliefPath(r.photo_path)), side: r.tall?.path ? photoUrl(r.tall.path) : null, hadSide: r.tall?.path ?? null, confirmed: true });
 
 /* ---------- guests ---------- */
 async function rows(table, query){
@@ -43,17 +44,26 @@ export async function myDishes(){ return (await need((await lib()).from('dishes'
 
 export async function publish(d){
   const c = await lib(), files = c.storage.from(BUCKET), old = d.photo_path;
+  const send = async (p, url) => need(files.upload(p, await (await fetch(url)).blob(), { contentType: 'image/jpeg', cacheControl: '31536000' }));
   let path = old;
   if (d.photo.startsWith('data:')) {               // new photo gets a new name, so no phone keeps showing the old one
     path = `${user.id}/${d.id}-${Date.now()}.jpg`;
-    await need(files.upload(path, await (await fetch(d.photo)).blob(), { contentType: 'image/jpeg', cacheControl: '31536000' }));
+    await send(path, d.photo);
+  }
+  if (d.relief?.startsWith('data:')) await send(reliefPath(path), d.relief).catch(console.error);   // without it the dish still works, as a smooth mound
+  let tall = null;
+  if (d.tall && d.side) {
+    tall = { ...d.tall };
+    if (d.side.startsWith('data:')) { tall.path = `${user.id}/${d.id}-${Date.now()}-side.jpg`; await send(tall.path, d.side); }
   }
   const row = { id: d.id, restaurant_id: user.id, photo_path: path, live: true };
   for (const k of ['name', 'price', 'category', 'description', 'vessel', 'diameter', 'height', 'depth', 'cover']) row[k] = d[k];
+  if (tall || d.hadSide) row.tall = tall;            // left out otherwise, so ordinary dishes publish even before setup.sql is updated
   let saved;
   try { saved = await need(c.from('dishes').upsert(row).select().single()); }
-  catch (e) { if (path !== old) await files.remove([path]).catch(() => {}); throw e; }
-  if (old && old !== path) await files.remove([old]).catch(console.error);   // a leftover file is harmless
+  catch (e) { if (tall && d.side.startsWith('data:')) await files.remove([tall.path]).catch(() => {}); if (path !== old) await files.remove([path, reliefPath(path)]).catch(() => {}); throw e; }
+  if (d.hadSide && d.hadSide !== tall?.path) await files.remove([d.hadSide]).catch(console.error);
+  if (old && old !== path) await files.remove([old, reliefPath(old)]).catch(console.error);   // a leftover file is harmless
   return fromRow(saved);
 }
 export async function setLive(id, live){ return fromRow(await need((await lib()).from('dishes').update({ live }).eq('id', id).select().single())); }

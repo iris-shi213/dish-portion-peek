@@ -1,0 +1,1 @@
+`depth.onnx` estimates how high each part of a dish is from one photo. It is Depth Anything V2 Small (Apache-2.0, https://github.com/DepthAnything/Depth-Anything-V2), from the ONNX export at https://github.com/fabio-sim/Depth-Anything-ONNX, with its weights stored as 8-bit and 16-bit numbers to make the file smaller. Input 1×3×518×518, output 1×518×518 (higher is closer).

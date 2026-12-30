@@ -9,5 +9,6 @@
   "height": 1,
   "depth": 8,
   "cover": 90,
-  "photo": "ramen.jpg"
+  "photo": "ramen.jpg",
+  "relief": "ramen-relief.jpg"
 }

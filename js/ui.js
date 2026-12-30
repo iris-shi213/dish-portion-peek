@@ -11,3 +11,4 @@ export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','
 export const money = n => '$' + (Number.isInteger(+n) ? +n : (+n).toFixed(2));
 // a photo is a URL or data URL; keep it from breaking out of url("…") inside a style attribute
 export const cut = (dish, px) => `<span class="cut" style="${px ? `width:${px}px;height:${px}px;` : ''}background-image:url(&quot;${esc(String(dish.photo).replace(/["\\\n]/g, encodeURIComponent))}&quot;)"></span>`;
+export const loadImage = src => new Promise((ok, no) => { const i = new Image(); i.crossOrigin = 'anonymous'; i.onload = () => ok(i); i.onerror = () => no(new Error('A photo could not be loaded')); i.src = src; });

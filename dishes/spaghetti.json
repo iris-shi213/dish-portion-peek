@@ -9,5 +9,6 @@
   "height": 4.5,
   "depth": 7,
   "cover": 63.5,
-  "photo": "spaghetti.jpg"
+  "photo": "spaghetti.jpg",
+  "relief": "spaghetti-relief.jpg"
 }
